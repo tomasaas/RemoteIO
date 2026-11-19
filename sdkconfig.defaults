@@ -1,0 +1,33 @@
+# ---------------------------------------------------------------------------
+# Waveshare ESP32-S3-ETH – maskinvareoppsett for ESP-IDF
+# I ren ESP-IDF styrer denne fila minnet; board-JSON styrer bare
+# esptool-argumenter (flash-størrelse/-modus/-frekvens) og partisjoner.
+# ---------------------------------------------------------------------------
+CONFIG_IDF_TARGET="esp32s3"
+
+# Flash: W25Q128 = 16 MB, alle fire datalinjer koblet i skjemaet -> QIO 80 MHz
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# PSRAM: ESP32-S3R8 har 8 MB oktal (OPI) PSRAM i pakken (bruker GPIO33-37)
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# CPU
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# Partisjonstabell (samme fil som board_build.partitions i platformio.ini)
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# W5500 er AV som standard i ESP-IDF
+CONFIG_ETH_USE_SPI_ETHERNET=y
+CONFIG_ETH_SPI_ETHERNET_W5500=y
+
+# Konsoll: UART0 (GPIO43/44) + kopi til USB-C (USB Serial/JTAG). Dette er IDF-standard, satt eksplisitt.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
