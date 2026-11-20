@@ -1,4 +1,6 @@
-# Waveshare ESP32-S3-ETH – 16 MB flash
+# Waveshare ESP32-S3-ETH – 16 MB flash (W25Q128), OTA-oppsett
+# To like app-partisjoner (ota_0/ota_1) gjør det mulig å oppdatere firmware over Ethernet.
+# Siste partisjon slutter på 0x1000000 = 16 MB.
 # Name,   Type, SubType,  Offset,   Size
 nvs,      data, nvs,      0x9000,   0x6000
 otadata,  data, ota,      0xf000,   0x2000

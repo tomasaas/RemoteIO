@@ -4,6 +4,7 @@
 // HVA:  Kjører på selve kortet og sjekker at alt svarer som det skal:
 //       chip og CPU-fart, flash (16 MB, QIO), PSRAM (8 MB, skriver og leser 4 MB),
 //       RGB-LED, Ethernet-brikken W5500 og at nettverket gir kortet en IP-adresse.
+//       Valgfritt: at ADS1115 svarer på I2C (se TEST_EXTERNAL_MODULES under).
 //
 // FØR:  Koble kortet til PC-en med USB-C og sett i en nettverkskabel
 //       (til en ruter/switch som deler ut IP-adresser).
@@ -17,9 +18,13 @@
 //       Bootloggen skal også vise "SPI Mode : QIO" og "Found 8MB PSRAM device".
 //
 // FEIL: Linjen som ender med FEIL forteller hva som ikke stemmer.
+//       W5500 init FEIL -> SPI-pinnene, CS eller reset er feil (driveren leser VERSIONR = 0x04).
 //
 // Se også board_config_checks.c (sjekker innstillingene allerede når koden bygges).
 // =============================================================================
+
+// Sett til 1 når ADS1115-modulen er koblet til headeren (SDA GPIO15, SCL GPIO17, ADDR til GND)
+#define TEST_EXTERNAL_MODULES 0
 
 #include <stdio.h>
 #include <string.h>
@@ -36,7 +41,12 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "waveshare_esp32_s3_eth.h"
+#if TEST_EXTERNAL_MODULES
+#include "driver/i2c_master.h"
+#endif
 #include <unity.h>
+
+#define DHCP_TIMEOUT_MS 15000
 
 static int s_fail;
 static volatile bool s_got_ip;  // settes av on_got_ip (nettverkstråden), leses av testen
@@ -124,7 +134,27 @@ static void test_board_hardware(void)
         check("RGB-LED init", false, "RMT feilet");
     }
 
-    // W5500
+#if TEST_EXTERNAL_MODULES
+    // ADS1115: svarer brikken på adressen sin? (sjekker SDA/SCL og ADDR-koblingen)
+    const i2c_master_bus_config_t bus_cfg = {
+        .i2c_port = BOARD_I2C_PORT,
+        .sda_io_num = BOARD_I2C_SDA,
+        .scl_io_num = BOARD_I2C_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    i2c_master_bus_handle_t bus = NULL;
+    esp_err_t i2c_err = i2c_new_master_bus(&bus_cfg, &bus);
+    if (i2c_err == ESP_OK) {
+        i2c_err = i2c_master_probe(bus, BOARD_ADS1115_ADDR, 100);
+        i2c_del_master_bus(bus);
+    }
+    snprintf(buf, sizeof(buf), "0x%02X: %s", BOARD_ADS1115_ADDR, esp_err_to_name(i2c_err));
+    check("ADS1115 på I2C", i2c_err == ESP_OK, buf);
+#endif
+
+    // W5500 + DHCP
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_eth_handle_t eth = NULL;
@@ -141,7 +171,13 @@ static void test_board_hardware(void)
         esp_eth_ioctl(eth, ETH_CMD_G_MAC_ADDR, mac);
         printf("[ETH] MAC " MACSTR "\n", MAC2STR(mac));
 
-        // TODO(human): vent på IP fra DHCP og registrer resultatet med check()
+        int waited_ms = 0;
+        while (!s_got_ip && waited_ms < DHCP_TIMEOUT_MS) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            waited_ms += 100;
+        }
+        snprintf(buf, sizeof(buf), s_got_ip ? "IP etter %d ms" : "ingen IP etter %d ms", waited_ms);
+        check("Ethernet DHCP-adresse", s_got_ip, buf);
     }
 
     printf("=== %d feil ===\n", s_fail);

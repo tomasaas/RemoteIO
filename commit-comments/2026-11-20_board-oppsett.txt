@@ -1,0 +1,48 @@
+BESLUTNINGER: Board-oppsett for Waveshare ESP32-S3-ETH (SKU 28972)
+Dato: 2026-11-20
+Laget med: Claude-skillen pio-esp32-board (opprettet samme dag)
+
+Bakgrunn
+  Oppsettet fra første commit fungerte, men ble laget på nytt med skillen
+  for å teste den. Samme kort, samme board-id og env-navn (gamle filer overskrevet).
+
+Beholdt uendret
+  - Plattform espressif32 @ 6.13.0 (ESP-IDF 5.5.3), framework = espidf.
+    Ikke oppgrader: ESP-IDF 6.x har flyttet W5500-driveren ut av esp_eth.
+  - board-JSON og W5500/WS2812-koden (allerede testet på kortet).
+
+Maskinvare (fra kilder, ikke valg)
+  - ESP32-S3R8: 8 MB oktal PSRAM, GPIO33-37 opptatt.         Kilde: Waveshare-wiki
+  - Flash W25Q128 16 MB, QIO 80 MHz.                          Kilde: wiki, espboards.dev
+  - Innebygd USB på GPIO19/20, ingen USB-UART-brikke.        Kilde: Waveshare pinout-bilde
+  - W5500: MOSI 11, MISO 12, SCLK 13, CS 14, INT 10, RST 9.   Kilde: pinout, wiki, e-post fra Waveshare
+  - microSD (SPI): CS 4, MISO 5, MOSI 6, SCK 7.               Kilde: pinout, wiki
+  - WS2812 RGB-LED på GPIO21 (samme linje som header-pinne 35). Kilde: wiki, espboards.dev
+
+Valg
+  1. Konsoll: USB Serial/JTAG (innebygd USB) som hovedkonsoll.
+     Hvorfor: kan både lese og skrive over USB-C uten adapter.
+     Forkastet: UART0 + kopi til USB (kun utskrift over USB-C).
+
+  2. Partisjoner: OTA, 2 x 6 MB app + 3,8 MB lagring + 64 KB coredump (= 16 MB).
+     Hvorfor: boksen skal stå i drift, firmware bør kunne oppdateres over Ethernet.
+     Coredump til flash slått på, så krasjrapport overlever omstart.
+
+  3. ADS1115 SDA flyttet fra GPIO21 til GPIO15 (header-pinne 29).
+     Hvorfor: GPIO21 driver WS2812-LED-en. I2C på den linja gir tilfeldig
+     LED-blink og ekstra last på SDA. GPIO15 er ledig og ikke strapping-pinne.
+     Avviker fra notatet "Verifisering av ESP32-S3-ETH GPIO" (18.11.2026).
+
+  4. ADS1115: SCL GPIO17, adresse 0x48 (ADDR koblet til GND).
+
+  5. RS485 (Waveshare TTL TO RS485 (B)): UART1, TX GPIO16 -> RXD, RX GPIO18 <- TXD.
+     Ingen DE/RE-pinne: modulen har bare VCC/GND/TXD/RXD på TTL-siden, så
+     retningen styres i modulen. Ikke uttrykkelig bekreftet av Waveshare for
+     denne modellen; bekreftes når OXYnor svarer på Modbus.
+
+  6. Test: venter opptil 15 s på DHCP-adresse. ADS1115-sjekk ligger klar,
+     men er av (TEST_EXTERNAL_MODULES 0) til modulen er koblet til.
+
+Gjenstår
+  - Bygg og kjør testen på kortet (pio run, pio test -v).
+  - Rett pinnetabellen i verifiseringsnotatet (SDA -> GPIO15).
