@@ -12,3 +12,4 @@ sdkconfig.waveshare_esp32_s3_eth
 
 # Editor
 .vscode/
+*.lnk
