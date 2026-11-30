@@ -1,0 +1,15 @@
+TESTRESULTAT: Waveshare ESP32-S3-ETH (SKU 28972)
+Notat skrevet: 2026-11-30
+Følger opp "Gjenstår" i 2026-11-20_board-oppsett.txt
+
+Resultat
+  - pio run og pio test -v er kjørt på kortet.
+  - Testene var OK, bortsett fra DHCP.
+
+DHCP
+  - Trolig årsak: Ethernet-kabelen gikk direkte til PC-en, som normalt
+    ikke har en DHCP-server som deler ut adresser. Årsaken er ikke bekreftet.
+
+Gjenstår
+  - Kjør DHCP-testen på nytt i et nett med DHCP-server (f.eks. via ruter).
+  - Test RS485-modulen (neste steg, etter lodding).

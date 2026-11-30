@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remote-IO</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 15px/1.4 system-ui, sans-serif; max-width: 960px; margin: 0 auto; padding: 12px; color: #111; background: #fff; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 16px; margin: 24px 0 8px; border-bottom: 1px solid #888; }
+  header { border-bottom: 2px solid #111; padding-bottom: 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 8px 4px 0; border-bottom: 1px solid #ddd; overflow-wrap: anywhere; }
+  th { width: 34%; font-weight: normal; color: #444; }
+  fieldset { border: 1px solid #888; margin: 0 0 12px; }
+  label { display: block; margin: 6px 0; }
+  input { font: inherit; padding: 4px; width: 100%; max-width: 280px; box-sizing: border-box; display: block; }
+  input[type=file] { max-width: 100%; }
+  button { font: inherit; padding: 6px 12px; margin: 4px 8px 4px 0; }
+  progress { width: 100%; }
+  .reason { border: 1px solid #888; border-left: 6px solid #888; padding: 8px; margin: 8px 0; overflow-wrap: anywhere; }
+  .reason.BLOCKING { border-left-color: #b00020; }
+  .reason.OK { border-left-color: #1b6e2c; }
+  .reason p { margin: 2px 0; }
+  .code { font-family: ui-monospace, Consolas, monospace; font-weight: bold; }
+  #connection.lost { background: #ffe08a; padding: 6px; font-weight: bold; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>REMOTE-IO</h1>
+  <div id="summary">Henter status …</div>
+  <div id="connection">
+    <span id="contact" role="status">Ingen svar ennå</span>
+    <span id="contact-details"></span>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>Hvorfor skjer det ikke?</h2>
+    <p id="blocking-count">Henter …</p>
+    <button type="button" id="toggle-all" aria-expanded="false">Vis alle</button>
+    <div id="interlocks"></div>
+  </section>
+
+  <section>
+    <h2>Målinger</h2>
+    <p>Ingen sensorer er i bruk ennå. ADS1115 og RS485/OXYnor er ikke lagt til. <strong>Kortet er ikke klart for drift.</strong></p>
+  </section>
+
+  <section>
+    <h2>Innstillinger</h2>
+    <p id="settings-state">Henter innstillingene …</p>
+    <form id="settings-form">
+      <fieldset>
+        <legend>Nettverk (IP i bruk etter omstart)</legend>
+        <label>IP <input name="network_ip" required inputmode="decimal" autocomplete="off"></label>
+        <label>Maske <input name="network_netmask" required inputmode="decimal" autocomplete="off"></label>
+        <label>Gateway <input name="network_gateway" required inputmode="decimal" autocomplete="off"></label>
+      </fieldset>
+      <fieldset>
+        <legend>BOOT 5 s</legend>
+        <label>IP <input name="recovery_ip" required inputmode="decimal" autocomplete="off"></label>
+        <label>Maske <input name="recovery_netmask" required inputmode="decimal" autocomplete="off"></label>
+        <label>Gateway <input name="recovery_gateway" required inputmode="decimal" autocomplete="off"></label>
+      </fieldset>
+      <p>BOOT 15 s (fast): <span id="factory"></span></p>
+      <fieldset>
+        <legend>Innlogging</legend>
+        <label>Brukernavn <input name="username" required autocomplete="username"></label>
+        <label>Nytt passord (la feltet stå tomt for å beholde det gamle)
+          <input name="password" type="password" autocomplete="new-password"></label>
+      </fieldset>
+      <button type="submit" id="save-settings" disabled>Lagre og start på nytt</button>
+      <div id="settings-result" role="alert"></div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Firmware</h2>
+    <table id="firmware"></table>
+    <p>Opplasting og innstillinger er sperret i prøvetiden. Gå tilbake virker hvis forrige firmware er gyldig.</p>
+    <form id="ota-form">
+      <label>Firmwarefil (firmware.bin) <input type="file" id="ota-file" accept=".bin" required></label>
+      <button type="submit" id="ota-start">Last opp og start oppdatering</button>
+    </form>
+    <progress id="ota-progress" max="100" value="0" hidden aria-label="Framdrift for opplastingen"></progress>
+    <div id="ota-result" role="alert"></div>
+    <div id="ota-trial"></div>
+    <button type="button" id="rollback">Gå tilbake til forrige</button>
+    <div id="rollback-result" role="alert"></div>
+  </section>
+
+  <section><h2>Nettverksstatus</h2><table id="network"></table></section>
+  <section><h2>Helse</h2><table id="health"></table></section>
+  <section>
+    <h2>Pinner</h2>
+    <p>Dette er pinnene firmwaren er bygget med. De viser ikke om ledningene er riktig koblet.</p>
+    <table id="pins"></table>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+const byId = id => document.getElementById(id);
+const REQUEST_TIMEOUT_MS = 5000;   // Uten dette blir et kort uten strøm stående som «venter»
+const FIRST_RETRY_MS = 2000;       // Brukes til kortet har oppgitt refresh_ms
+const MIN_PAUSE_MS = 250;          // Gir gatewayen tid hvis kortet bruker lenger enn refresh_ms
+const CLOCK_CHECK_MS = 100;        // Ofte nok til at hvert sekund vises til riktig tid
+const MAX_LOCAL_COUNT_MS = 2000;   // Uten svar stopper klokkene, så et dødt kort ikke ser levende ut
+const MAX_CLOCK_ERROR_MS = 1000;   // Større avvik betyr at klokkene må stilles på nytt
+
+let status = null;                 // Siste svar fra /api/v1/status
+let interlocks = [];
+let lastAnswer = null;             // Når kortet sist svarte
+let showAll = false;
+let uploading = false;             // Webserveren kan ikke svare under opplasting
+let expectedFirmware = null;       // ELF-SHA-256 som skal kjøre etter OTA
+let receivedAt = 0;                // performance.now() da status kom
+let clockOffset = 0;               // Kortets oppetid minus performance.now()
+
+// ---- Hjelpefunksjoner ----
+
+// Alt vises med textContent, så tekst fra kortet aldri blir kjørt som HTML.
+function addText(parent, tag, text, className) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  if (className) element.className = className;
+  parent.append(element);
+  return element;
+}
+
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+// clock er valgfri og er navnet på en klokke i CLOCKS. Da oppdateres verdien hvert sekund.
+function showTable(table, rows) {
+  table.replaceChildren();
+  for (const [name, value, clock] of rows) {
+    const row = document.createElement("tr");
+    addText(row, "th", name).scope = "row";
+    const cell = addText(row, "td", String(value));
+    if (clock) cell.dataset.clock = clock;
+    table.append(row);
+  }
+}
+
+function formatDuration(seconds) {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds / 3600) % 24;
+  const minutes = Math.floor(seconds / 60) % 60;
+  if (days > 0) return `${days} d ${hours} t ${minutes} min`;
+  if (hours > 0) return `${hours} t ${minutes} min`;
+  if (minutes > 0) return `${minutes} min ${Math.floor(seconds % 60)} s`;
+  return `${Math.floor(seconds)} s`;
+}
+
+const yesNo = value => value ? "ja" : "nei";
+
+// Viser kode, målt verdi, krav, hvorfor og hvor kravet er definert.
+function addReason(parent, reason) {
+  const box = addText(parent, "div", "", `reason ${reason.state || "BLOCKING"}`);
+  const name = reason.sensor ? `${reason.code} (${reason.sensor})` : reason.code;
+  addText(box, "p", `${reason.state || "BLOCKING"}  ${name}`, "code");
+  if (reason.checks) addText(box, "p", `Sjekker: ${reason.checks}`);
+  addText(box, "p", `Målt: ${reason.measured}   Krav: ${reason.required}`);
+  addText(box, "p", `Hvorfor: ${reason.message}`);
+  addText(box, "p", `Definert i: ${reason.defined_in}`);
+  if (reason.last_block) {
+    const age = formatDuration(reason.last_block.age_ms / 1000);
+    addText(box, "p", `Stoppet sist for ${age} siden. Målt da: ${reason.last_block.measured}`);
+  }
+}
+
+function showResult(element, text, reasons) {
+  element.replaceChildren();
+  addText(element, "p", text);
+  for (const reason of reasons || []) addReason(element, reason);
+}
+
+async function fetchJson(url, options = {}) {
+  const response = await fetch(url, {
+    cache: "no-store", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), ...options,
+  });
+  const body = await response.json();
+  return { ok: response.ok, status: response.status, body };
+}
+
+async function getJson(url) {
+  const answer = await fetchJson(url);
+  if (!answer.ok) throw new Error(`${answer.body.error} (HTTP ${answer.status})`);
+  return answer.body;
+}
+
+// ---- Klokker ----
+
+// Svartiden varierer. Svaret med minst forsinkelse gir den riktigste klokken, og det er
+// det med størst avvik. Ellers kunne sekundene stå stille og så hoppe to om gangen.
+function syncClock(newStatus, newReceivedAt) {
+  const offset = newStatus.uptime_ms - newReceivedAt;
+  const hasRestarted = !status || status.boot_id !== newStatus.boot_id;
+  if (hasRestarted || offset > clockOffset || offset < clockOffset - MAX_CLOCK_ERROR_MS) {
+    clockOffset = offset;
+  }
+  receivedAt = newReceivedAt;
+}
+
+function boardUptimeMs() {
+  return Math.min(performance.now(), receivedAt + MAX_LOCAL_COUNT_MS) + clockOffset;
+}
+
+const CLOCKS = {
+  uptime: () => formatDuration(boardUptimeMs() / 1000),
+  deadline: () => {
+    const { deadline_remaining_ms: remaining, deadline_is_renewed: isRenewed } = status.ota;
+    if (remaining === null) return "ikke på prøve";
+    if (isRenewed) {
+      return `${formatDuration(Math.ceil(remaining / 1000))}. Teller ikke ned: kortet venter og fornyer fristen.`;
+    }
+    const deadlineAt = status.uptime_ms + remaining;
+    return formatDuration(Math.max(0, Math.ceil((deadlineAt - boardUptimeMs()) / 1000)));
+  },
+};
+
+function showClocks() {
+  if (!status) return;
+  for (const element of document.querySelectorAll("[data-clock]")) {
+    setText(element, CLOCKS[element.dataset.clock]());
+  }
+}
+
+// ---- Status ----
+
+function showInterlocks() {
+  const blocking = interlocks.filter(row => row.state === "BLOCKING");
+  const others = interlocks.filter(row => row.state !== "BLOCKING");
+  byId("blocking-count").textContent = blocking.length === 1 ? "1 blokkerer" : `${blocking.length} blokkerer`;
+  byId("interlocks").replaceChildren();
+  for (const row of showAll ? [...blocking, ...others] : blocking) addReason(byId("interlocks"), row);
+}
+
+function describeRollback(fw) {
+  if (!fw.rejected_fw) return "ingen";
+  const reason = fw.rollback_reason;
+  if (!reason) return "ja, men årsaken mangler";
+  const codes = (reason.reasons || []).map(item =>
+    `${item.code}: målt ${item.measured}, krav ${item.required}, definert i ${item.defined_in}`);
+  const resetOnly = codes.length === 0 && String(reason.trigger).startsWith("ROLLBACK_RESET_");
+  const note = resetOnly ? " (omstartsårsak, ikke en bekreftet firmwarefeil)" : "";
+  return [reason.trigger + note, ...codes].join(" | ");
+}
+
+function showStatus() {
+  const { fw, ota, network, health, pins } = status;
+  byId("summary").textContent = `${network.network_ip}   fw ${fw.version} (${fw.git})   Oppetid `;
+  addText(byId("summary"), "span", CLOCKS.uptime()).dataset.clock = "uptime";
+  byId("factory").textContent =
+    `${network.factory_ip} / ${network.factory_netmask} / ${network.factory_gateway}`;
+
+  const states = { pending_verify: "på prøve", valid: "godkjent", unknown: "ukjent" };
+  showTable(byId("firmware"), [
+    ["Prosjekt", fw.project],
+    ["Partisjon", ota.partition],
+    ["Tilstand", states[fw.ota_state] || fw.ota_state],
+    ["Tid til frist", CLOCKS.deadline(), "deadline"],
+    ["Rollback mulig", yesNo(ota.rollback_possible)],
+    ["ELF-SHA-256", fw.elf_sha256],
+    ["Avvist firmware", fw.rejected_fw || "ingen"],
+    ["Rollback-årsak", describeRollback(fw)],
+  ]);
+  showTable(byId("network"), [
+    ["W5500 svarer", yesNo(network.w5500_responds)],
+    ["Link", network.link_up ? "oppe" : "nede"],
+    ["IP", network.has_ip ? "oppe" : "mangler"],
+    ...network.ping.map(ping => [`Ping ${ping.target} (${ping.address})`, ping.result]),
+  ]);
+  showTable(byId("health"), [
+    ["Siste omstart (årsak)", health.reset_reason],
+    ["Oppetid", CLOCKS.uptime(), "uptime"],
+    ["boot_id (ny ved hver oppstart)", status.boot_id],
+    ["Krasj på rad", health.crash_count],
+    ["Ledig internt minne", `${health.heap_free} B`],
+    ["Laveste ledige interne minne", `${health.heap_lowest} B`],
+    ...Object.entries(health.stack_lowest).map(([task, bytes]) =>
+      [`Laveste ledige stack: ${task}`, bytes === null ? "ikke målt (tasken kjører ikke)" : `${bytes} B`]),
+  ]);
+  showTable(byId("pins"), Object.entries(pins).map(([name, pin]) => [name, `GPIO${pin}`]));
+}
+
+// Tidspunktet står utenfor role="status", så skjermlesere ikke leser det opp hvert sekund.
+function showConnection(error) {
+  byId("connection").classList.toggle("lost", Boolean(error));
+  const time = lastAnswer ? lastAnswer.toLocaleTimeString("nb-NO") : "aldri";
+  if (!error) {
+    setText(byId("contact"), "Kontakt.");
+    setText(byId("contact-details"), `Siste svar: ${time}`);
+    return;
+  }
+  const oldValues = lastAnswer ? "Verdiene under er GAMLE." : "Kortet har ikke svart ennå.";
+  setText(byId("contact"), uploading ? "Laster opp. Verdiene under oppdateres ikke." : `INGEN KONTAKT. ${oldValues}`);
+  setText(byId("contact-details"), `Siste svar: ${time}` + (uploading ? "" : ` (${error.message})`));
+}
+
+// Vises uten role="alert", så skjermlesere ikke leser opp nedtellingen hvert sekund.
+function showTrial(missing) {
+  const element = byId("ota-trial");
+  element.replaceChildren();
+  const text = addText(element, "p", "Den nye firmwaren er på prøve. Tid til frist: ");
+  addText(text, "span", CLOCKS.deadline()).dataset.clock = "deadline";
+  if (missing.length > 0) addText(element, "p", "Dette mangler:");
+  for (const reason of missing) addReason(element, reason);
+}
+
+function checkOtaResult() {
+  if (!expectedFirmware) return;
+  const running = status.fw.elf_sha256;
+  byId("ota-trial").replaceChildren();
+  if (running === expectedFirmware && status.fw.ota_state === "valid") {
+    showResult(byId("ota-result"), "Den nye firmwaren kjører og er godkjent.");
+    expectedFirmware = null;
+  } else if (running === expectedFirmware) {
+    const missing = interlocks.filter(row => row.state === "BLOCKING" && row.code.startsWith("APPROVAL_"));
+    byId("ota-result").replaceChildren();
+    showTrial(missing);
+  } else if (status.fw.rejected_fw === expectedFirmware) {
+    showResult(byId("ota-result"), `Kortet gikk tilbake til forrige firmware. Årsak: ${describeRollback(status.fw)}`);
+    expectedFirmware = null;
+  } else {
+    addText(byId("ota-trial"), "p", "Venter på at kortet starter med den nye firmwaren …");
+  }
+}
+
+async function refresh() {
+  const startedAt = performance.now();
+  try {
+    if (uploading) throw new Error("opplasting pågår");
+    // Hent begge før noe vises, så nye og gamle verdier ikke blandes.
+    const newStatus = await getJson("/api/v1/status");
+    const newReceivedAt = performance.now();
+    const newInterlocks = (await getJson("/api/v1/interlocks")).interlocks;
+    syncClock(newStatus, newReceivedAt);
+    status = newStatus;
+    interlocks = newInterlocks;
+    lastAnswer = new Date();
+    showStatus();
+    showInterlocks();
+    checkOtaResult();
+    showConnection(null);
+    if (byId("save-settings").disabled && !settingsLoading) loadSettings();
+  } catch (error) {
+    showConnection(error);
+  }
+  // Vent alltid på svaret først, så forespørslene ikke hoper seg opp når kortet er av.
+  // Trekk fra tiden det tok, så det går refresh_ms mellom hver start og ikke mellom svar og start.
+  const interval = status ? status.refresh_ms : FIRST_RETRY_MS;
+  setTimeout(refresh, Math.max(MIN_PAUSE_MS, interval - (performance.now() - startedAt)));
+}
+
+// ---- Innstillinger ----
+
+let settingsLoading = false;
+
+// Feltene fylles bare ut én gang. Senere oppdateringer overskriver ikke det brukeren skriver.
+async function loadSettings() {
+  settingsLoading = true;
+  try {
+    const settings = await getJson("/api/v1/settings");
+    const form = byId("settings-form");
+    for (const input of form.querySelectorAll("input")) {
+      if (input.name !== "password") input.value = settings[input.name];
+    }
+    byId("settings-state").textContent = settings.password_is_generated
+      ? "Passordet er generert og vises på USB. Bytt det her."
+      : "";
+    byId("save-settings").disabled = false;
+  } catch (error) {
+    byId("settings-state").textContent = `Innstillingene kunne ikke hentes, men prøver igjen. (${error.message})`;
+  }
+  settingsLoading = false;
+}
+
+byId("settings-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const settings = Object.fromEntries(new FormData(event.target));
+  const newAddress = `http://${settings.network_ip}/`;
+  if (!confirm(`Kortet starter på nytt.\n\nAdressen etterpå: ${newAddress}\n\nVil du lagre?`)) return;
+
+  const result = byId("settings-result");
+  showResult(result, "Lagrer …");
+  try {
+    const answer = await fetchJson("/api/v1/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Remote-IO": "1" },
+      body: JSON.stringify(settings),
+    });
+    if (answer.ok) {
+      byId("settings-form").elements.password.value = "";
+      showResult(result, `${answer.body.result} Ny adresse: ${newAddress}`);
+    } else {
+      showResult(result, answer.body.error, answer.body.reasons);
+    }
+  } catch (error) {
+    showResult(result, `Mistet kontakten. Sjekk om innstillingene er lagret, på ${newAddress} (${error.message})`);
+  }
+});
+
+// ---- OTA og rollback ----
+
+// XMLHttpRequest brukes fordi fetch() ikke kan vise framdriften for en opplasting.
+function uploadFirmware(file, force) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", force ? "/api/v1/ota?force=1" : "/api/v1/ota");
+    request.setRequestHeader("X-Remote-IO", "1");
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.upload.onprogress = event => {
+      if (event.lengthComputable) byId("ota-progress").value = 100 * event.loaded / event.total;
+    };
+    request.onload = () => {
+      try {
+        resolve({ ok: request.status === 200, body: JSON.parse(request.responseText) });
+      } catch (error) {
+        reject(new Error(`ugyldig svar (HTTP ${request.status})`));
+      }
+    };
+    request.onerror = () => reject(new Error("forbindelsen ble brutt"));
+    request.send(file);
+  });
+}
+
+async function startUpload(file, force) {
+  const result = byId("ota-result");
+  const progress = byId("ota-progress");
+  expectedFirmware = null;
+  byId("ota-trial").replaceChildren();
+  uploading = true;
+  byId("ota-start").disabled = true;
+  progress.value = 0;
+  progress.hidden = false;
+  showResult(result, "Laster opp. Ikke slå av kortet …");
+  try {
+    const answer = await uploadFirmware(file, force);
+    if (answer.ok) {
+      expectedFirmware = answer.body.elf_sha256;
+      showResult(result, `${answer.body.result} Du kan lukke siden, men gatewayen må fortsatt sende ack.`);
+    } else {
+      showResult(result, answer.body.error, answer.body.reasons);
+      const reasons = answer.body.reasons;
+      if (!force && reasons.length > 0 && reasons.every(reason => reason.force_allowed)) {
+        const button = addText(result, "button", "Last opp likevel (force=1)");
+        button.type = "button";
+        button.addEventListener("click", () => {
+          const codes = reasons.map(reason => reason.code).join("\n");
+          if (confirm(`Dette overstyrer:\n${codes}\n\nKravene for godkjenning er de samme. Fortsette?`)) {
+            startUpload(file, true);
+          }
+        });
+      }
+    }
+  } catch (error) {
+    showResult(result, `Opplastingen feilet: ${error.message}. Se statusen over, og prøv igjen.`);
+  }
+  uploading = false;
+  progress.hidden = true;
+  byId("ota-start").disabled = false;
+}
+
+// Kortet lager listen, og siden viser den bare. Den kan være litt gammel, siden kortet vurderer
+// sensorene på nytt når opplastingen starter. Listen mangler før første svar, og hvis siden
+// fortsatt er åpen etter rollback til en eldre firmware.
+function describeUpload(file) {
+  const question = `Laste opp ${file.name} (${file.size} B) og starte kortet på nytt?`;
+  const sensors = status?.ota.sensors_not_working ?? [];
+  if (sensors.length === 0) return question;
+  return `${question}\n\nDisse sensorene virker ikke nå og kreves derfor ikke for godkjenning: ${sensors.join(", ")}`;
+}
+
+byId("ota-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const file = byId("ota-file").files[0];
+  if (confirm(describeUpload(file))) startUpload(file, false);
+});
+
+byId("rollback").addEventListener("click", async () => {
+  if (!confirm("Gå tilbake til forrige firmware og starte kortet på nytt?")) return;
+  const result = byId("rollback-result");
+  try {
+    const answer = await fetchJson("/api/v1/rollback", { method: "POST", headers: { "X-Remote-IO": "1" } });
+    showResult(result, answer.ok ? answer.body.result : answer.body.error, answer.body.reasons);
+  } catch (error) {
+    showResult(result, `Mistet kontakten. Se firmwarestatusen når kortet svarer igjen. (${error.message})`);
+  }
+});
+
+byId("toggle-all").addEventListener("click", event => {
+  showAll = !showAll;
+  event.target.textContent = showAll ? "Vis bare blokkeringer" : "Vis alle";
+  event.target.setAttribute("aria-expanded", String(showAll));
+  showInterlocks();
+});
+
+setInterval(showClocks, CLOCK_CHECK_MS);
+refresh();
+</script>
+</body>
+</html>

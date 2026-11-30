@@ -41,5 +41,22 @@ CONFIG_ETH_SPI_ETHERNET_W5500=y
 # oppstartslogg på UART0 TX (GPIO43) ved hver reset.
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
-# Litt større stack for app_main enn standard (3584), som i forrige oppsett
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+# Rollback: en ny firmware som ikke blir godkjent, byttes ut med forrige ved omstart.
+# Dette ligger i bootloaderen, som bare oppdateres med USB, ikke med OTA.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Watchdog: start kortet på nytt når en task henger, i stedet for bare å logge det.
+# Fristen settes i koden med WATCHDOG_TIMEOUT_S i remote_io_limits.h.
+CONFIG_ESP_TASK_WDT_PANIC=y
+
+# Sockets: webserver (7 klienter + 3 interne), selvtest og ping. Standard er 10,
+# som webserveren alene kan bruke opp. web_server.c kontrollerer at det er nok.
+CONFIG_LWIP_MAX_SOCKETS=16
+
+# Når en opplasting avvises, leses resten før neste forespørsel. Standard er 32 byte
+# om gangen, som er tregt. Bufferen ligger på stacken til webserveren.
+CONFIG_HTTPD_PURGE_BUF_LEN=1024
+
+# Større stack for app_main enn standard (3584), fordi forriglingene lager tekst
+# på stacken. Laveste ledige stack må måles på kortet.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

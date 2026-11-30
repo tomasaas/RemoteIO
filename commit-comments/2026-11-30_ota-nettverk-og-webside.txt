@@ -1,0 +1,117 @@
+Regler, OTA, nettverk og webside
+Dato: 2026-11-30
+Status: Bygget og delvis testet på PC. IKKE testet på kortet.
+
+Testet på PC
+  - Bygg av test_rules, test_board_hardware og appen (sist): OK, ingen advarsler.
+    firmware.bin er appen og inneholder hele src/index.html.
+  - Regeltestene (tests/test_rules): 75 av 75 OK. Alle de 72 forriglingene er
+    testet som OK og blokkerende. Testene ble kjørt på PC med enkle
+    erstatninger for ESP-IDF, men med ekte cJSON og lwIPs adressetolker.
+  - src/measurements.c på PC: complete_seq øker bare når ingen sensor kreves.
+    Kvitteringen for en komplett måling beholdes etter godkjenning.
+  - Bekreftelsen før OTA i Edge: OK uten sensorfeil, med én og med tre sensorer,
+    før første svar og når listen mangler (eldre firmware).
+  - Klokkene i Edge: OK i 40 s. De stoppet uten svar, og siden koblet til igjen.
+
+Testet på PC før endringene i punkt 9–13, og ikke kjørt på nytt
+  - Websiden i Edge mot en enkel kopi av API-et: OK på PC- og mobilbredde.
+    Kopien ble slått av og på 3 ganger. Siden merket gamle verdier, koblet til
+    igjen og beholdt et utfylt felt.
+  - scripts/gateway_test.py mot samme kopi: ack, feil passord og ingen kontakt OK.
+
+Ikke testet
+  - Alt på selve kortet: webserver, innlogging, NVS, W5500, ping, selvtest, BOOT,
+    LED, watchdog, OTA, frist, rollback, krasjvern og strømbrudd.
+  - Stackstørrelser, prioriteter og tidsgrenser er ikke målt.
+  - Opplasting, lagring og rollback er ikke prøvd fra websiden.
+  - Endringene i settings.c, ota_info.c, crash_guard.c, status_json.c og
+    web_server.c er bare lest gjennom og bygget, ikke kjørt.
+  - Reglene for sensorer som var nede, kan ikke testes på kortet før
+    ADS1115 og RS485/OXYnor er lagt til.
+
+Valg og avvik fra planen
+  1. limits.h heter remote_io_limits.h.
+     Hvorfor: limits.h skjuler C sin <limits.h>. En prøvekompilering ga
+     "'INT_MAX' undeclared".
+
+  2. Nye forriglinger: DEADLINE_RENEW_FAILED, SETTINGS_REFUSED_PASSWORD_LONG
+     og SETTINGS_REFUSED_LOGIN_CHARACTERS.
+     Hvorfor: de dekker feil ved fornying av fristen, for lange passord og tegn
+     som æ, ø og å, som klienter kan kode ulikt i Basic Auth.
+
+  3. Kvitterer gatewayen, men aldri for en komplett måling, fornyes ikke fristen
+     når ingen påkrevd sensor har feil. Feil på en sensor som ikke kreves
+     (punkt 11), teller ikke.
+     Hvorfor: miljøtabellen dekker ikke dette. Ellers kunne kortet ventet for alltid.
+
+  4. Brukernavn og passord lagres samlet i login_v1.
+     Hvorfor: et strømbrudd kan ikke blande nytt brukernavn og gammelt passord.
+
+  5. Et generert passord vises på USB hvert 10. sekund i det første minuttet.
+     Hvorfor: USB-loggen kan koble seg til etter at den første linjen er skrevet.
+
+  6. CONFIG_LWIP_MAX_SOCKETS er økt fra 10 til 16.
+     Hvorfor: webserveren kunne bruke alle, så selvtest og ping ikke fikk noen.
+
+  7. CONFIG_HTTPD_PURGE_BUF_LEN er økt fra 32 til 1024 byte.
+     Hvorfor: resten av en avvist opplasting skal leses raskere.
+
+  8. Stacken til app_main er økt fra 4096 til 8192 byte. Behovet er ikke målt.
+
+  9. Passord har ingen minstelengde (SETTINGS_REFUSED_PASSWORD_SHORT er fjernet).
+     Hvorfor: utvikleren velger passordlengden. Et tomt felt beholder det gamle
+     passordet. Maks 64 byte, og tegn som æ, ø og å avvises fortsatt. Nye kort
+     får fortsatt et generert passord. Bytt til et sterkt, unikt passord på hvert
+     kort før levering.
+     NB: Eldre firmware kan kreve en minstelengde også når den leser lagrede
+     passord. Med grense 12 godtar den ikke et lagret passord på 1–11 tegn.
+     Etter rollback lager den et midlertidig passord som bare vises på USB.
+     Ikke bruk et kortere passord enn rollback-firmwaren godtar, før begge
+     versjonene kan lese det.
+
+  10. Node-RED tolker måleverdiene. Disse forriglingene er fjernet:
+      OXYNOR_VALUE_OUT_OF_RANGE, IO_CURRENT_OUT_OF_RANGE og IO_VALUE_OUT_OF_RANGE.
+      Hvorfor: kortet skal sende dataene pålitelig videre. Det kontrollerer bare
+      om sensoren er lest, og om dataene er ferske. Det stopper eller varsler
+      ikke om verdier, heller ikke strøm utenfor 4–20 mA.
+
+  11. En sensor som var nede før OTA, hindrer verken OTA eller godkjenning
+      (OTA_REFUSED_SENSOR_NOT_READY er fjernet). Er status før OTA ukjent,
+      kreves sensoren. Virket sensoren før OTA, men ikke etterpå, blir det
+      fortsatt rollback. Siden viser før OTA hvilke sensorer som ikke kreves.
+      Hvorfor: en ødelagt sensor skal ikke hindre oppdatering av kortet.
+      Kjent ulempe: har den nye firmwaren også en lesefeil for en sensor som
+      var nede, oppdages det ikke i prøvetiden. Det gjelder også hvis sensoren
+      bare falt ut rett før OTA.
+
+  12. Lagrede IP-er kontrolleres bare for lesefeil og størrelse.
+      Hvorfor: strengere regler i en ny firmware kunne fått kortet til å bytte
+      til fabrikk-IP-en og forsvinne fra nettet. Nye IP-er kontrolleres som før.
+
+  13. ROLLBACK_UNAVAILABLE sjekkes bare når noen prøver rollback.
+      Hvorfor: den så ut som en blokkering etter USB-opplasting.
+      SETTINGS_REFUSED_TRIAL_ACTIVE forklarer nå at lagring starter kortet på
+      nytt, og at omstart i prøvetiden gir rollback. Sperren er uendret.
+
+  Punkt 9–11 fjerner 5 av 77 forriglinger, så det er 72 igjen.
+
+Kjent begrensning
+  - Under drift oppdages ikke en W5500 som bare svarer 0xFF. Driveren gir ikke
+    tilgang til VERSIONR-registeret etter oppstart.
+
+Byggfeil underveis
+  - "Couldn't find target config" oppsto to ganger. Den andre gangen kjørte en
+    ekstra cmake.exe etter at bygget hadde stoppet. To bygg brukte trolig samme
+    mappe, men dette er ikke bekreftet. Et rent bygg uten andre prosesser virket.
+  - "TypeError ... 'float' and 'NoneType'" for unity.o stoppet byggene av testene
+    flere ganger. I en logget kjøring startet PlatformIO i VS Code
+    "project init" under bygget, og rett etterpå var Unity borte fra .pio/libdeps.
+    PlatformIO sletter mappen når prosjektet ikke har egne biblioteker.
+    Byggene virket da PLATFORMIO_LIBDEPS_DIR pekte på en mappe utenfor prosjektet.
+
+Gjenstår
+  - Flash over USB og test på kortet, også strømbrudd.
+  - Kjør pio test -f test_rules -v på kortet, og flash appen på nytt etterpå.
+  - Testene i planen for OTA, nettverk og webside.
+  - ADS1115 og RS485/OXYnor gjenstår og trenger opplysninger om sensorene.

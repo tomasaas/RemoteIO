@@ -9,7 +9,7 @@
 // FØR:  Koble kortet til PC-en med USB-C og sett i en nettverkskabel
 //       (til en ruter/switch som deler ut IP-adresser).
 //
-// KJØR: pio test -v     (i PlatformIO-terminalen i VS Code)
+// KJØR: pio test -f test_board_hardware -v     (i PlatformIO-terminalen i VS Code)
 //       PlatformIO bygger denne mappen i stedet for src/, laster opp og leser svaret.
 //       -v viser hver linje under. Uten -v ser du bare PASSED/FAILED.
 //

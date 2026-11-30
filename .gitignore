@@ -10,6 +10,9 @@ sdkconfig
 sdkconfig.old
 sdkconfig.waveshare_esp32_s3_eth
 
+# Laget av scripts/git_version.py ved hvert bygg
+src/git_version.h
+
 # Editor
 .vscode/
 *.lnk
