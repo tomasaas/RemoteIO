@@ -9,6 +9,9 @@
 /** Legger til "fw" med versjon, OTA-tilstand, avvist firmware og rollback-årsak. */
 void status_json_add_firmware(cJSON *parent, const system_facts_t *facts);
 
+/** Legger til "sensors". Samme innhold i målesvaret og på websiden. */
+void status_json_add_sensors(cJSON *parent, const system_facts_t *facts);
+
 /** Alt som vises i GET /api/v1/status. */
 cJSON *status_json_create(const system_facts_t *facts);
 

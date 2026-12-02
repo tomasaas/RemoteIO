@@ -1,0 +1,20 @@
+dependencies:
+  espressif/esp-modbus:
+    component_hash: 26a64a9531b5e15a1bbdb9064f2f8715df5b150bfb821dd493174a5aa7566bf8
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 2.1.4
+  idf:
+    source:
+      type: idf
+    version: 5.5.3
+direct_dependencies:
+- espressif/esp-modbus
+manifest_hash: 7ea81d0569e9ef3a48ddafb23f4b80d4034b02495c22b0cb86cb4c3e80808c6b
+target: esp32s3
+version: 2.0.0

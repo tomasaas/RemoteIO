@@ -1,0 +1,38 @@
+OXYnor over RS485 og oppsett av gatewayen
+Dato: 2026-12-02
+Status: Bygget. IKKE testet på kortet eller mot sensoren.
+
+Hva
+  - src/oxynor.c leser OXYnor med espressif/esp-modbus (~2.1.0):
+    slave 1, funksjon 03, register 4895, 12 registre, 19200 8N2, hvert 2000 ms.
+    Tidsgrense 1000 ms og to forsøk. Registrene lagres bare når lesingen lyktes.
+  - Verdiene er hentet fra user-guidelines/USR-M100-ETH – oppsett for OXYnor og ES-5.pdf,
+    der de virket gjennom USR-M100 med Modbus Poll.
+  - complete_seq øker når alle påkrevde sensorer er lest og ferske, og minst én har ny avlesning.
+    Samme forriglinger (GROUP_MEASUREMENT) avgjør om registrene sendes.
+  - Sensordata (rå registre) i /api/v1/measurements og /api/v1/status, laget av samme funksjon
+    i status_json.c. Websiden viser dem under «Målinger».
+  - docs/gateway-oppsett.md forklarer Node-RED-oppsettet: henting, ack, CDAB og skalering.
+
+Valg
+  - Fast oppsett i oxynor.h, ikke innstillinger på websiden (brukerens valg).
+    Baudrate og registre ligger ikke i remote_io_limits.h, siden de ikke er grenser.
+  - Lesetasken er ikke med i watchdogen. SENSOR_STALE viser om den stopper.
+  - Websiden viser rå registre, ikke flyttall. Node-RED tolker.
+
+Bygget
+  - pio run: OK. test_rules bygger. index.html-skriptet: node --check OK.
+
+Ikke testet
+  - Alt på kortet: Modbus mot OXYnor, retningsstyring i RS485-modulen, stack og timing.
+  - Ny logikk for complete_seq har ingen automatisk test.
+
+Kjent risiko
+  - Firmwaren før denne lagrer ikke status for OXYnor før OTA. Etter OTA til denne
+    versjonen er status ukjent, så sensoren kreves. Uten OXYnor tilkoblet ruller kortet
+    tilbake. Sett OXYNOR_IN_USE 0 i oxynor.h for test uten sensor.
+
+Gjenstår
+  - Test mot OXYnor. Svarer den ikke: bytt A/B.
+  - Oksygenenhet (register 2089) og feilkode (4909) leses ikke.
+  - ADS1115 / ES-5.

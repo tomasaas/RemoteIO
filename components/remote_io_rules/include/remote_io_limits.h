@@ -47,6 +47,19 @@
 // på benken uten sensorer, og i prøvetiden når alle sensorene i bruk var nede før OTA.
 #define BENCH_SEQ_INTERVAL_S           1
 
+// ---- OXYnor (Modbus RTU på RS485) ----
+// Samme scan rate som i testen med Modbus Poll. Produsenten sier: ikke spør oftere enn
+// sensorens eget måleintervall (register 3497/3499), siden verdiene bare oppdateres da.
+#define OXYNOR_READ_INTERVAL_MS        2000
+// Samme som i testen gjennom USR-M100. Et svar på 12 registre tar ca. 15 ms ved 19200 baud.
+#define MODBUS_RESPONSE_TIMEOUT_MS     1000
+// Ett nytt forsøk tåler et tapt svar uten å forsinke neste avlesning merkbart.
+#define MODBUS_READ_ATTEMPTS           2
+// Lesetasken bruker lite stack selv. Modbus-stacken har egen task. Må måles på kortet.
+#define SENSOR_TASK_STACK_BYTES        4096
+// Høyere enn webserveren, så nettrafikk ikke forsinker målingene.
+#define SENSOR_TASK_PRIORITY           5
+
 // ---- Selvtest, W5500 og ping ----
 // Ofte nok til at resultatet alltid er ferskere enn SELF_TEST_MAX_AGE_S.
 #define SELF_TEST_INTERVAL_S           60
@@ -99,7 +112,7 @@
 #define PASSWORD_PRINT_DURATION_S      60
 // HTTP-svar lages med mye tekst på stacken. Må måles på kortet.
 #define HTTP_STACK_BYTES               8192
-// Lavere enn de kommende sensortaskene, så nettrafikk ikke forsinker målingene.
+// Lavere enn sensortaskene, så nettrafikk ikke forsinker målingene.
 #define HTTP_TASK_PRIORITY             4
 // Nok til gatewayen og et par nettlesere. Hver klient bruker minne.
 #define HTTP_MAX_OPEN_SOCKETS          7
@@ -139,3 +152,9 @@ _Static_assert(SELF_TEST_TASK_PRIORITY < HTTP_TASK_PRIORITY,
                "Selvtesten ma ha lavere prioritet enn webserveren");
 _Static_assert(BOOT_RECOVERY_HOLD_MS < BOOT_FACTORY_HOLD_MS,
                "BOOT for lagret IP ma vare kortere enn BOOT for fabrikk-IP");
+_Static_assert(HTTP_TASK_PRIORITY < SENSOR_TASK_PRIORITY,
+               "Webserveren ma ha lavere prioritet enn sensortaskene");
+// esp-modbus venter i tillegg 150 ms etter en timeout (CONFIG_FMB_MASTER_TIMEOUT_COOLDOWN_MS).
+// Det kan forsinke én runde litt, men SENSOR_STALE tillater flere intervaller.
+_Static_assert(MODBUS_READ_ATTEMPTS * MODBUS_RESPONSE_TIMEOUT_MS <= OXYNOR_READ_INTERVAL_MS,
+               "Alle forsokene ma rekke a bli ferdige innen ett leseintervall");

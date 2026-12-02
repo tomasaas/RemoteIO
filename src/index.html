@@ -48,7 +48,8 @@
 
   <section>
     <h2>Målinger</h2>
-    <p>Ingen sensorer er i bruk ennå. ADS1115 og RS485/OXYnor er ikke lagt til. <strong>Kortet er ikke klart for drift.</strong></p>
+    <p>Rå registre slik kortet leste dem. Node-RED setter sammen og tolker verdiene. ADS1115 er ikke lagt til. <strong>Kortet er ikke klart for drift.</strong></p>
+    <div id="sensors">Henter …</div>
   </section>
 
   <section>
@@ -255,6 +256,26 @@ function describeRollback(fw) {
   return [reason.trigger + note, ...codes].join(" | ");
 }
 
+// Viser bare det kortet sender. Er dataene ikke ferske, er registers null, og årsakene vises.
+function showSensors(sensors) {
+  const parent = byId("sensors");
+  parent.replaceChildren();
+  const entries = Object.entries(sensors || {});
+  if (entries.length === 0) addText(parent, "p", "Ingen sensorer er i bruk.");
+  for (const [name, sensor] of entries) {
+    addText(parent, "h3", name);
+    const rows = [
+      ["Avlesning", sensor.ok ? "gyldig" : "ikke målt (se årsak under)"],
+      ["Leseforsøk etter oppstart", sensor.read_count],
+      ["Alder", sensor.age_ms === null ? "ikke målt" : `${sensor.age_ms} ms`],
+      ...(sensor.registers || []).map((value, i) =>
+        [`Register ${sensor.first_register + i}`, `${value} (0x${value.toString(16).padStart(4, "0")})`]),
+    ];
+    showTable(addText(parent, "table", ""), rows);
+    for (const reason of sensor.reasons) addReason(parent, reason);
+  }
+}
+
 function showStatus() {
   const { fw, ota, network, health, pins } = status;
   byId("summary").textContent = `${network.network_ip}   fw ${fw.version} (${fw.git})   Oppetid `;
@@ -289,6 +310,7 @@ function showStatus() {
     ...Object.entries(health.stack_lowest).map(([task, bytes]) =>
       [`Laveste ledige stack: ${task}`, bytes === null ? "ikke målt (tasken kjører ikke)" : `${bytes} B`]),
   ]);
+  showSensors(status.sensors);
   showTable(byId("pins"), Object.entries(pins).map(([name, pin]) => [name, `GPIO${pin}`]));
 }
 

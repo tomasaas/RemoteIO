@@ -1,0 +1,4 @@
+# Komponenter fra Espressif Component Registry. Lastes ned ved første bygg.
+dependencies:
+  # Modbus RTU-master for OXYnor på RS485 (CLAUDE.md regel 6).
+  espressif/esp-modbus: "~2.1.0"

@@ -1,5 +1,5 @@
 // boot_id, complete_seq og kvitteringer fra gatewayen.
-// ADS1115 og RS485/OXYnor er ikke lagt til ennå. Til da finnes det ingen måleverdier.
+// OXYnor leses i oxynor.c. ADS1115 er ikke lagt til ennå.
 
 #pragma once
 

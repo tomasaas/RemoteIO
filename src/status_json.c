@@ -17,6 +17,7 @@
 #include "network.h"
 #include "ota_decide.h"
 #include "ota_info.h"
+#include "oxynor.h"
 #include "remote_io_limits.h"
 #include "settings.h"
 #include "waveshare_esp32_s3_eth.h"
@@ -161,6 +162,7 @@ static void add_health(cJSON *json, const system_facts_t *facts)
     add_stack(stack, "main");
     add_stack(stack, "httpd");
     add_stack(stack, "self_test");
+    add_stack(stack, "oxynor");
 }
 
 // Pinnene firmwaren er bygget med. De viser ikke om ledningene er riktig koblet.
@@ -183,6 +185,60 @@ static void add_pins(cJSON *json)
     }
 }
 
+// Alle årsakene til at sensoren ikke har ferske data. Loggen lager interlock_log_changes() i hovedløkken.
+static bool add_measurement_reasons(cJSON *reasons, sensor_id_t sensor, const system_facts_t *facts)
+{
+    bool any_blocking = false;
+    for (int id = 0; id < INTERLOCK_COUNT; id++) {
+        if (interlocks_group(id) != GROUP_MEASUREMENT) {
+            continue;
+        }
+        interlock_result_t result = interlocks_evaluate(id, sensor, facts);
+        if (result.state != INTERLOCK_BLOCKING) {
+            continue;
+        }
+        any_blocking = true;
+        cJSON_AddItemToArray(reasons, interlock_result_to_json(&result));
+    }
+    return any_blocking;
+}
+
+// BESKYTTER MOT: En gammel eller mislykket avlesning sendes som en ny måling.
+// UTEN DETTE:    Node-RED kan lagre gamle registre som ferske data.
+// Stopper en forrigling i GROUP_MEASUREMENT, er registers null. Aldri 0 eller gamle data.
+// Registrene er rå verdier (0–65535). Node-RED setter sammen flyttallene (CDAB).
+static void add_oxynor(cJSON *sensors, const system_facts_t *facts)
+{
+    const sensor_facts_t *sensor = &facts->sensors[SENSOR_OXYNOR];
+    if (!sensor->in_use) {
+        return;
+    }
+    cJSON *json = cJSON_AddObjectToObject(sensors, sensor_name(SENSOR_OXYNOR));
+    cJSON *reasons = cJSON_AddArrayToObject(json, "reasons");
+    bool is_blocked = add_measurement_reasons(reasons, SENSOR_OXYNOR, facts);
+    oxynor_registers_t data = oxynor_get_registers();
+    bool can_send = !is_blocked && data.has_registers;
+
+    cJSON_AddBoolToObject(json, "ok", can_send);
+    cJSON_AddNumberToObject(json, "read_count", sensor->read_count);
+    cJSON_AddNumberToObject(json, "first_register", OXYNOR_FIRST_REGISTER);
+    if (!can_send) {
+        cJSON_AddNullToObject(json, "age_ms");
+        cJSON_AddNullToObject(json, "registers");
+        return;
+    }
+    cJSON_AddNumberToObject(json, "age_ms", data.age_ms);
+    cJSON *registers = cJSON_AddArrayToObject(json, "registers");
+    for (int i = 0; i < OXYNOR_REGISTER_COUNT; i++) {
+        cJSON_AddItemToArray(registers, cJSON_CreateNumber(data.registers[i]));
+    }
+}
+
+void status_json_add_sensors(cJSON *parent, const system_facts_t *facts)
+{
+    add_oxynor(cJSON_AddObjectToObject(parent, "sensors"), facts);  // ADS1115 er ikke lagt til ennå
+}
+
 cJSON *status_json_create(const system_facts_t *facts)
 {
     cJSON *json = cJSON_CreateObject();
@@ -192,6 +248,7 @@ cJSON *status_json_create(const system_facts_t *facts)
     status_json_add_firmware(json, facts);
     add_ota(json, facts);
     add_network_status(json, &facts->network);
+    status_json_add_sensors(json, facts);
     add_health(json, facts);
     add_pins(json);
     return json;

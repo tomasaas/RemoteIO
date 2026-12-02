@@ -277,7 +277,7 @@ static esp_err_t handle_measurements(httpd_req_t *req)
     cJSON_AddStringToObject(json, "ack", next_ack);
     cJSON_AddNumberToObject(json, "uptime_ms", esp_timer_get_time() / 1000);
     status_json_add_firmware(json, &s_facts);
-    cJSON_AddObjectToObject(json, "sensors");  // Tom til sensorene legges til
+    status_json_add_sensors(json, &s_facts);
     return send_json(req, "200 OK", json);
 }
 

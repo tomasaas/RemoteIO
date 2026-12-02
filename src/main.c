@@ -23,6 +23,7 @@
 #include "network.h"
 #include "ota_info.h"
 #include "ota_trial.h"
+#include "oxynor.h"
 #include "remote_io_limits.h"
 #include "self_test.h"
 #include "settings.h"
@@ -108,7 +109,8 @@ void app_main(void)
     network_set_ping_target(PING_GATEWAY_PC, saved_addresses.gateway_pc);
     network_set_ping_target(PING_UPLOADER, saved_addresses.uploader);
 
-    // Start sensorene her når ADS1115 og RS485/OXYnor legges til.
+    // Sensorene leses uavhengig av nettverket. ADS1115 er ikke lagt til ennå.
+    start_part("OXYnor (RS485)", oxynor_start());
     measurements_start();
     update_facts();
     facts_publish(&s_facts);  // Webserveren må ha gyldige fakta fra første forespørsel
@@ -122,6 +124,7 @@ void app_main(void)
         ota_trial_update(&s_facts);
         boot_button_update(&s_facts);
         interlock_log_changes(GROUP_DEVICE, &s_facts);
+        interlock_log_changes(GROUP_MEASUREMENT, &s_facts);
         settings_print_generated_password(s_facts.uptime_s);
         facts_publish(&s_facts);
 
